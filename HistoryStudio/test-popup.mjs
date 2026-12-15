@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {safePageURL,dateKey,dateLabel,displayURL,meaningfulTitle,createDisplayDeduper} from './popup-utils.js';
+assert.equal(safePageURL('https://example.com/a'),'https://example.com/a');
+for(const x of ['javascript:alert(1)','data:text/html,x','chrome-extension://other/index.html','bad'])assert.equal(safePageURL(x),null);
+const now=+new Date(2026,11,15,12);assert.equal(dateKey(now),'2026-12-15');assert.equal(dateLabel(now,now),'今天');assert.equal(dateLabel(+new Date(2026,11,14,23),now),'昨天');assert.equal(dateLabel(+new Date(2026,11,13),now),'2026-12-13');
+const manifest=JSON.parse(readFileSync(new URL('./manifest.json',import.meta.url)));assert.equal(manifest.action.default_popup,'popup.html');assert.equal(manifest.version,'0.2.5');
+assert.match(readFileSync(new URL('./popup.js',import.meta.url),'utf8'),/index\.html'\)\+'#history'/);assert.match(readFileSync(new URL('./app.js',import.meta.url),'utf8'),/location\.hash\.slice\(1\)/);
+// Simulate IndexedDB's descending cursor to verify the read limit and order.
+let direction,reads=0;const items=Array.from({length:30},(_,i)=>({time:30-i}));
+const database={transaction(){const tx={objectStore(){return {index(name){assert.equal(name,'time');return {openCursor(range,dir){direction=dir;const req={};let pos=0;const step=()=>{let continued=false;req.result=pos<items.length?{value:items[pos],continue(){continued=true;pos++;queueMicrotask(step)}}:null;if(req.result)reads++;req.onsuccess();if(!continued)queueMicrotask(()=>tx.oncomplete())};queueMicrotask(step);return req}}}}}};return tx}};
+globalThis.indexedDB={open(name,version){assert.equal(name,'history-studio');assert.equal(version,1);const req={result:database};queueMicrotask(()=>req.onsuccess());return req}};
+const {recent}=await import('./db.js');const rows=await recent(15);assert.equal(direction,'prev');assert.equal(reads,15);assert.deepEqual(rows.map(r=>r.time),items.slice(0,15).map(r=>r.time));console.log('Popup tests passed');
+// Test the paged cursor with multiple records sharing a timestamp across pages.
+const dataset=Array.from({length:137},(_,i)=>({time:100-Math.floor(i/7),key:String(999-i),url:'https://example.com/'+i}));
+globalThis.IDBKeyRange={upperBound(value){return {upper:value}}};
+indexedDB.cmp=(a,b)=>a===b?0:a>b?1:-1;
+database.transaction=function(){const tx={objectStore(){return {index(){return {openCursor(range,dir){assert.equal(dir,'prev');const available=dataset.filter(x=>!range||x.time<=range.upper);let pos=0;const req={};const step=()=>{let continued=false;const value=available[pos];req.result=value?{value,key:value.time,primaryKey:value.key,continue(){continued=true;pos++;queueMicrotask(step)}}:null;req.onsuccess();if(!continued)queueMicrotask(()=>tx.oncomplete())};queueMicrotask(step);return req}}}}}};return tx};
+const {recentPage}=await import('./db.js');let cursor=null,actual=[],sizes=[];
+do{const page=await recentPage(50,cursor);actual.push(...page.rows);sizes.push(page.rows.length);cursor=page.next}while(cursor);
+assert.deepEqual(actual,dataset);assert.deepEqual(sizes,[50,50,37]);assert.equal(new Set(actual.map(x=>x.key)).size,137);
+const exact=await recentPage(100,{time:dataset[36].time,key:dataset[36].key});assert.equal(exact.rows.length,100);assert.equal(exact.next,null);
+const empty=await recentPage(50,{time:0,key:'0'});assert.deepEqual(empty,{rows:[],next:null});
+console.log('Scrollable cursor pagination tests passed (timestamp ties, exact and empty page)');
+
+// Display-only deduplication across multiple cursor pages (including an all-hidden page).
+const filter=createDisplayDeduper(2000,2000);
+const visit=(url,time,key)=>({url,time,key});
+const a='https://example.com/a',b='https://example.com/b';
+const input=[visit(a,10000,'a1'),visit(b,9950,'b1'),visit(a,9900,'a2'),visit(a,8000,'a3'),visit(a,7999,'a4'),visit(a+'?x=1',7900,'a5'),visit(b,7800,'b2')];
+const snapshot=JSON.stringify(input);
+assert.deepEqual(filter.filter(input.slice(0,2)).map(x=>x.key),['a1','b1']);
+assert.deepEqual(filter.filter(input.slice(2,4)),[]);
+assert.deepEqual(filter.filter(input.slice(4)).map(x=>x.key),['a4','a5','b2']);
+assert.equal(JSON.stringify(input),snapshot);
+filter.reset();assert.deepEqual(filter.filter(input).map(x=>x.key),['a1','b1','a4','a5','b2']);
+filter.reset();assert.deepEqual(filter.filter([visit(a,50,'same1'),visit(a,50,'same2'),visit(b,50,'same3')]).map(x=>x.key),['same1','same3']);
+const popupSource=readFileSync(new URL('./popup.js',import.meta.url),'utf8');
+assert.match(popupSource,/displayDeduper\.filter\(page\.rows\)/);assert.match(popupSource,/count\+=visible\.length/);assert.match(popupSource,/displayDeduper\.reset\(\)/);assert.match(popupSource,/next=page\.next/);
+console.log('Popup display deduplication tests passed (cross-page, exact URL, timing, reset, source unchanged)');
+
+// Reproduce the screenshot pattern: titled and untitled versions of the same Bilibili video.
+const base='https://www.bilibili.com/video/BV16JCWzfE12';
+const named={url:base+'/?spm_id_from=333.1007&vd_source=abc',time:100000,key:'named',title:'视频标题'};
+const bare={url:base+'?vd_source=def',time:99000,key:'bare',title:''};
+const other={url:base+'?p=2',time:98000,key:'part2',title:'第二集'};
+const different={url:'https://www.bilibili.com/video/BV1zvkZzXEQA',time:97000,key:'different',title:'另一个视频'};
+const copy=JSON.stringify([named,bare,other,different]);
+assert.equal(displayURL(named.url),displayURL(bare.url));
+assert.equal(displayURL(base+'?p=1'),displayURL(base));
+assert.notEqual(displayURL(other.url),displayURL(base));
+assert.notEqual(displayURL(different.url),displayURL(base));
+assert.notEqual(displayURL(base+'?cid=2'),displayURL(base+'?cid=3'));
+assert.notEqual(displayURL('https://example.com/?t=1'),displayURL('https://example.com/?t=2'));
+assert.notEqual(displayURL('https://example.com/?q=a'),displayURL('https://example.com/?q=b'));
+assert.notEqual(displayURL(base+'#a'),displayURL(base+'#b'));
+assert.equal(displayURL('https://example.com/?utm_source=x&q=a'),displayURL('https://example.com/?q=a'));
+assert.equal(meaningfulTitle({title:bare.url,url:bare.url}),'');
+const patches=[];const smart=createDisplayDeduper(10000,30000,r=>patches.push(r));
+assert.deepEqual(smart.filter([named,bare,other,different]).map(r=>r.key),['named','part2','different']);
+assert.equal(JSON.stringify([named,bare,other,different]),copy);
+smart.reset();const first=smart.filter([{...bare,time:110000,title:bare.url}]);
+assert.equal(first.length,1);assert.equal(meaningfulTitle(first[0]),'');
+assert.deepEqual(smart.filter([{...named,time:90000}]),[]);
+assert.equal(first[0].title,'视频标题');assert.equal(first[0].time,110000);assert.equal(first[0].url,bare.url);assert.equal(patches.at(-1),first[0]);
+assert.equal(smart.filter([{...named,time:70000}]).length,1);
+smart.reset();assert.equal(smart.filter([named,{...named,time:89000}]).length,2);
+smart.reset();assert.equal(smart.filter([{...bare,time:100000},{...named,time:69000}]).length,2);
+assert.match(popupSource,/displayedRows\.get\(record\)/);
+assert.match(popupSource,/row\.querySelector\('\.title'\)\.textContent=title/);
+console.log('Normalized URL and title enrichment tests passed (Bilibili, distinct parts, cross-page, no archive mutation)');

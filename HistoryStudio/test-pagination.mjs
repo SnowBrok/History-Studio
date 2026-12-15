@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {pageCount,clampPage,pageTokens,pager} from './pagination.js';
+assert.equal(pageCount(0,50),1);
+assert.equal(pageCount(123456,50),2470);
+assert.equal(clampPage(2500,123456,50),2470);
+assert.equal(clampPage(-1,200,50),1);
+assert.equal(clampPage(5,1,50),1);
+assert.deepEqual(pageTokens(1,1),[1]);
+assert.deepEqual(pageTokens(1,100),[1,2,3,'…',100]);
+assert.deepEqual(pageTokens(50,100),[1,'…',48,49,50,51,52,'…',100]);
+assert.deepEqual(pageTokens(100,100),[1,'…',98,99,100]);
+assert.match(pager(123456,50,100,'top'),/4951|4,951/);
+assert.match(pager(0,50,1,'bottom'),/0–0 \/ 0/);
+assert.match(pager(10000,100,10,'top'),/max="100"/);
+assert.match(pager(10000,100,10,'top'),/aria-current="page" disabled aria-label="第 10 页"/);
+console.log('Pagination tests passed');

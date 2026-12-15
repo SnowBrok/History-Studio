@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {faviconURL,siteIcon,populateSiteIcons} from './favicon.js';
+const getURL = p => 'chrome-extension://testid/'+p.replace(/^\//,'');
+const page = 'https://example.com/a?x=1&y=中文#fragment';
+const result = new URL(faviconURL(page,getURL));
+assert.equal(result.origin,'null'); // Node treats extension schemes as opaque.
+assert.equal(result.protocol,'chrome-extension:');
+assert.equal(result.hostname,'testid');
+assert.equal(result.pathname,'/_favicon/');
+assert.equal(result.searchParams.get('pageUrl'),new URL(page).href);
+assert.equal(result.searchParams.get('size'),'32');
+for(const url of ['javascript:alert(1)','data:image/png,x','file:///a','chrome://settings','bad']) assert.equal(faviconURL(url,getURL),null);
+globalThis.chrome={runtime:{getURL}};
+globalThis.document={createElement(tag){assert.equal(tag,'img');return {setAttribute(k,v){this[k]=v},addEventListener(k,fn,opt){assert.equal(k,'error');assert.equal(opt.once,true);this.onerror=fn}}}};
+const icon=siteIcon(page,{lazy:true});assert.equal(icon.src,result.href);assert.equal(icon.width,20);assert.equal(icon.loading,'lazy');icon.onerror();assert.equal(icon.src,getURL('icons/globe.svg'));
+assert.equal(siteIcon('file:///a').src,getURL('icons/globe.svg'));
+const slot={dataset:{faviconUrl:page},replaceChildren(img){this.icon=img},removeAttribute(name){assert.equal(name,'data-favicon-url');delete this.dataset.faviconUrl}};
+populateSiteIcons({querySelectorAll(){return [slot]}});assert.equal(slot.icon.src,result.href);assert.equal(slot.dataset.faviconUrl,undefined);
+const manifest=JSON.parse(readFileSync(new URL('./manifest.json',import.meta.url)));assert.ok(manifest.permissions.includes('favicon'));assert.equal(manifest.host_permissions,undefined);
+assert.match(readFileSync(new URL('./popup.js',import.meta.url),'utf8'),/siteIcon\(record\.url/);assert.match(readFileSync(new URL('./app.js',import.meta.url),'utf8'),/populateSiteIcons\(\$\('#content'\)\)/);
+console.log('Favicon tests passed: local URL, escaping, fallback, lazy loading and both views');

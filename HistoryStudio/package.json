@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test-formats.mjs && node test-pagination.mjs && node test-popup.mjs && node test-monthly.mjs && node test-favicon.mjs && node test-restore.mjs"
+  }
+}

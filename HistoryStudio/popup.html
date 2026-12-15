@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="system">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>最近历史 · History Studio</title><link rel="stylesheet" href="popup.css"></head>
+<body>
+<header><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" class="brand-icon" aria-hidden="true" focusable="false"><path d="M2.2 10 A10 10 0 1 1 4.34 18.43 M2.2 3.4V10H8.8 M12 6.7V12l4.2 2.7"/></svg><div class="heading"><h1>最近历史</h1><p>History Studio</p></div><button id="overview" class="icon-button" title="数据总览" aria-label="打开数据总览"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button></header>
+<div class="subhead"><span id="summary">正在读取本地归档…</span><button id="refresh" class="text-button" title="刷新最近记录">刷新</button></div>
+<section id="entries" aria-label="最近访问记录" aria-busy="true" tabindex="0"><div id="records"></div><div id="tail"><button id="more" type="button" hidden>加载更早记录</button><span id="end" role="status"></span></div></section>
+<div id="message" role="status" hidden></div>
+<footer><button id="history" class="primary">查看全部历史 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button><div class="privacy"><span></span>仅存储在本地</div></footer>
+<script type="module" src="popup.js"></script>
+</body></html>
